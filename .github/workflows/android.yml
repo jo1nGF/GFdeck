@@ -176,7 +176,7 @@ jobs:
             rm -f "$WRAPPER_JAR"
             mkdir -p "$(dirname "$WRAPPER_JAR")"
             curl --fail --location --retry 3 --retry-all-errors \
-              "https://services.gradle.org/distributions/gradle-${VERSION}-wrapper.jar" \
+              "https://raw.githubusercontent.com/gradle/gradle/v${VERSION}/gradle/wrapper/gradle-wrapper.jar" \
               --output "$WRAPPER_JAR"
           fi
 
