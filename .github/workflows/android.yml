@@ -75,6 +75,7 @@ jobs:
         run: |
           ./build/dump_params > build/params.tsv
           python3 tools/validate_presets.py build/params.tsv
+          python3 tools/test_microtonic_import.py build/params.tsv
 
   apk:
     needs: engine-tests
@@ -137,6 +138,51 @@ jobs:
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager --install "platforms;android-36" "build-tools;35.0.0" \
             "ndk;28.2.13676358" "cmake;3.22.1"
+
+      - name: Restore and verify the official Gradle Wrapper JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROPERTIES="gradle/wrapper/gradle-wrapper.properties"
+          WRAPPER_JAR="gradle/wrapper/gradle-wrapper.jar"
+          if [[ ! -f "$PROPERTIES" ]]; then
+            echo "::error::Missing $PROPERTIES after project extraction."
+            exit 1
+          fi
+
+          VERSION="$(sed -n 's#.*gradle-\([0-9][0-9.]*\)-bin\.zip.*#\1#p' "$PROPERTIES" | head -n1)"
+          if [[ -z "$VERSION" ]]; then
+            echo "::error::Could not determine Gradle version from $PROPERTIES."
+            exit 1
+          fi
+
+          # Official Gradle release checksum for gradle-8.14.3-wrapper.jar.
+          case "$VERSION" in
+            8.14.3)
+              WRAPPER_SHA256="7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172"
+              ;;
+            *)
+              echo "::error::No pinned official Wrapper JAR checksum configured for Gradle $VERSION."
+              exit 1
+              ;;
+          esac
+
+          verify_wrapper() {
+            printf '%s  %s\n' "$WRAPPER_SHA256" "$WRAPPER_JAR" | sha256sum --check --status
+          }
+
+          if [[ ! -s "$WRAPPER_JAR" ]] || ! verify_wrapper; then
+            echo "Gradle Wrapper JAR is missing or invalid; restoring the official $VERSION binary."
+            rm -f "$WRAPPER_JAR"
+            mkdir -p "$(dirname "$WRAPPER_JAR")"
+            curl --fail --location --retry 3 --retry-all-errors \
+              "https://services.gradle.org/distributions/gradle-${VERSION}-wrapper.jar" \
+              --output "$WRAPPER_JAR"
+          fi
+
+          printf '%s  %s\n' "$WRAPPER_SHA256" "$WRAPPER_JAR" | sha256sum --check
+          jar tf "$WRAPPER_JAR" >/dev/null
+          echo "Gradle $VERSION Wrapper JAR is present and checksum-verified."
 
       - uses: gradle/actions/setup-gradle@v5
 
